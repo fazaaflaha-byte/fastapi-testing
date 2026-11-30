@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Status PostgreSQL & Redis</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, 0.14);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --blue: #3b82f6;
+      --blue-hover: #2563eb;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.75rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 0.2rem;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .badge.online {
+      background: var(--green-bg);
+      color: var(--green);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+
+    .badge.offline {
+      background: var(--red-bg);
+      color: var(--red);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+
+    .badge.degraded {
+      background: var(--amber-bg);
+      color: var(--amber);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .badge.cache {
+      background: rgba(59, 130, 246, 0.16);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    button {
+      background: var(--blue);
+      color: #fff;
+      border: none;
+      padding: 0.55rem 1rem;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button:hover {
+      background: var(--blue-hover);
+    }
+
+    button.secondary {
+      background: #334155;
+    }
+
+    button.secondary:hover {
+      background: #475569;
+    }
+
+    button.danger {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      padding: 0.35rem 0.65rem;
+      font-size: 0.78rem;
+    }
+
+    button.danger:hover {
+      background: rgba(239, 68, 68, 0.32);
+    }
+
+    label.toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 1.75rem;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .meta-list {
+      display: grid;
+      gap: 0.55rem;
+      font-size: 0.88rem;
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 0.4rem;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.18);
+    }
+
+    .meta-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .meta-label {
+      color: var(--muted);
+    }
+
+    .meta-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      text-align: right;
+      word-break: break-word;
+    }
+
+    .error-box {
+      margin-top: 0.9rem;
+      padding: 0.7rem 0.85rem;
+      border-radius: 8px;
+      background: var(--red-bg);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fecaca;
+      font-size: 0.8rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      word-break: break-word;
+    }
+
+    .demo-section {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+
+    .demo-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    form.item-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+
+    input[type="text"] {
+      flex: 1 1 200px;
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+
+    input[type="text"]:focus {
+      outline: 2px solid var(--blue);
+      border-color: transparent;
+    }
+
+    .item-list {
+      display: grid;
+      gap: 0.6rem;
+    }
+
+    .item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.75rem 0.9rem;
+      background: #0f172a;
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+    }
+
+    .item-name {
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .item-note {
+      color: var(--muted);
+      font-size: 0.83rem;
+      margin-top: 0.15rem;
+    }
+
+    .empty-state {
+      color: var(--muted);
+      font-size: 0.88rem;
+      padding: 0.75rem 0;
+    }
+
+    footer {
+      margin-top: 1.25rem;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Status PostgreSQL &amp; Redis</h1>
+        <p class="subtitle">Terakhir dicek: <span id="last-updated">-</span></p>
+      </div>
+      <div class="controls">
+        <span id="overall-badge" class="badge degraded"><span class="dot"></span>Memeriksa...</span>
+        <label class="toggle">
+          <input type="checkbox" id="auto-refresh" checked />
+          Auto-refresh (5d)
+        </label>
+        <button id="refresh-btn" type="button">Cek Status</button>
+      </div>
+    </header>
+
+    <section class="grid">
+      <!-- PostgreSQL Card -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">PostgreSQL</span>
+          <span id="pg-badge" class="badge offline"><span class="dot"></span>Checking</span>
+        </div>
+        <div class="meta-list">
+          <div class="meta-row">
+            <span class="meta-label">Host</span>
+            <span class="meta-value" id="pg-host">-</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Database / User</span>
+            <span class="meta-value" id="pg-db">-</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Latency</span>
+            <span class="meta-value" id="pg-latency">-</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Versi</span>
+            <span class="meta-value" id="pg-version">-</span>
+          </div>
+        </div>
+        <div id="pg-error" class="error-box" style="display: none;"></div>
+      </div>
+
+      <!-- Redis Card -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Redis</span>
+          <span id="redis-badge" class="badge offline"><span class="dot"></span>Checking</span>
+        </div>
+        <div class="meta-list">
+          <div class="meta-row">
+            <span class="meta-label">Host</span>
+            <span class="meta-value" id="redis-host">-</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">DB Index / Mode</span>
+            <span class="meta-value" id="redis-mode">-</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Latency / Keys</span>
+            <span class="meta-value" id="redis-latency">-</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-label">Versi</span>
+            <span class="meta-value" id="redis-version">-</span>
+          </div>
+        </div>
+        <div id="redis-error" class="error-box" style="display: none;"></div>
+      </div>
+    </section>
+
+    <!-- Demo CRUD + Cache -->
+    <section class="demo-section">
+      <div class="demo-header">
+        <div>
+          <h2 style="font-size: 1.05rem;">Demo Data (PostgreSQL + Redis Cache)</h2>
+          <p class="subtitle">Data disimpan di PostgreSQL dan di-cache di Redis selama 30 detik.</p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.6rem;">
+          <span id="data-source-badge" class="badge cache" style="display: none;">-</span>
+          <button id="reload-items-btn" class="secondary" type="button">Muat Ulang Data</button>
+        </div>
+      </div>
+
+      <form id="item-form" class="item-form">
+        <input type="text" id="item-name" placeholder="Nama item..." required maxlength="120" />
+        <input type="text" id="item-note" placeholder="Catatan (opsional)..." maxlength="300" />
+        <button type="submit">Simpan ke DB</button>
+      </form>
+
+      <div id="items-error" class="error-box" style="display: none; margin-bottom: 0.85rem;"></div>
+      <div id="items-list" class="item-list">
+        <p class="empty-state">Memuat data...</p>
+      </div>
+    </section>
+
+    <footer>
+      Konfigurasi koneksi dapat diubah melalui file <code>.env</code> lalu restart server.
+    </footer>
+  </div>
+
+  <script>
+    const overallBadge = document.getElementById("overall-badge");
+    const lastUpdatedEl = document.getElementById("last-updated");
+    const autoRefreshEl = document.getElementById("auto-refresh");
+    const refreshBtn = document.getElementById("refresh-btn");
+
+    const itemForm = document.getElementById("item-form");
+    const itemNameInput = document.getElementById("item-name");
+    const itemNoteInput = document.getElementById("item-note");
+    const itemsListEl = document.getElementById("items-list");
+    const itemsErrorEl = document.getElementById("items-error");
+    const dataSourceBadge = document.getElementById("data-source-badge");
+    const reloadItemsBtn = document.getElementById("reload-items-btn");
+
+    function setBadge(el, state, text) {
+      el.className = `badge ${state}`;
+      el.innerHTML = `<span class="dot"></span>${text}`;
+    }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        lastUpdatedEl.textContent = data.timestamp || new Date().toLocaleTimeString();
+
+        if (data.overall === "healthy") {
+          setBadge(overallBadge, "online", "Semua Terhubung");
+        } else if (data.overall === "degraded") {
+          setBadge(overallBadge, "degraded", "Sebagian Terputus");
+        } else {
+          setBadge(overallBadge, "offline", "Semua Terputus");
+        }
+
+        // PostgreSQL
+        const pg = data.postgresql;
+        setBadge(
+          document.getElementById("pg-badge"),
+          pg.online ? "online" : "offline",
+          pg.online ? "Connected" : "Disconnected"
+        );
+        document.getElementById("pg-host").textContent = pg.host || "-";
+        document.getElementById("pg-db").textContent = `${pg.database || "-"} (${pg.user || "-"})`;
+        document.getElementById("pg-latency").textContent = `${pg.latency_ms} ms`;
+        document.getElementById("pg-version").textContent = pg.version || "-";
+
+        const pgError = document.getElementById("pg-error");
+        if (pg.error) {
+          pgError.style.display = "block";
+          pgError.textContent = pg.error;
+        } else {
+          pgError.style.display = "none";
+        }
+
+        // Redis
+        const rd = data.redis;
+        setBadge(
+          document.getElementById("redis-badge"),
+          rd.online ? "online" : "offline",
+          rd.online ? "Connected" : "Disconnected"
+        );
+        document.getElementById("redis-host").textContent = rd.host || "-";
+        document.getElementById("redis-mode").textContent = `DB ${rd.db || "0"} (${rd.mode || "-"})`;
+        document.getElementById("redis-latency").textContent =
+          `${rd.latency_ms} ms / ${rd.keys_count ?? "-"} keys`;
+        document.getElementById("redis-version").textContent = rd.version || "-";
+
+        const redisError = document.getElementById("redis-error");
+        if (rd.error) {
+          redisError.style.display = "block";
+          redisError.textContent = rd.error;
+        } else {
+          redisError.style.display = "none";
+        }
+      } catch (err) {
+        setBadge(overallBadge, "offline", "Server Error");
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement("div");
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    async function fetchItems() {
+      itemsErrorEl.style.display = "none";
+      try {
+        const res = await fetch("/api/items");
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Gagal memuat data");
+        }
+
+        dataSourceBadge.style.display = "inline-flex";
+        if (data.source === "redis_cache") {
+          dataSourceBadge.className = "badge cache";
+          dataSourceBadge.textContent = `Sumber: Redis Cache (TTL ${data.cache_ttl_seconds}s)`;
+        } else {
+          dataSourceBadge.className = "badge online";
+          dataSourceBadge.textContent = data.cache_saved
+            ? "Sumber: PostgreSQL (Disimpan ke Redis)"
+            : "Sumber: PostgreSQL (Redis Tidak Aktif)";
+        }
+
+        if (!data.items || data.items.length === 0) {
+          itemsListEl.innerHTML = `<p class="empty-state">Belum ada data. Tambahkan item pertama di atas.</p>`;
+          return;
+        }
+
+        itemsListEl.innerHTML = data.items
+          .map(
+            (item) => `
+            <div class="item-row">
+              <div>
+                <div class="item-name">${escapeHtml(item.name)}</div>
+                <div class="item-note">${escapeHtml(item.note || "-")} • ${escapeHtml(item.created_at)}</div>
+              </div>
+              <button class="danger" type="button" onclick="deleteItem(${item.id})">Hapus</button>
+            </div>
+          `
+          )
+          .join("");
+      } catch (err) {
+        dataSourceBadge.style.display = "none";
+        itemsErrorEl.style.display = "block";
+        itemsErrorEl.textContent = err.message;
+        itemsListEl.innerHTML = `<p class="empty-state">Data tidak dapat dimuat saat PostgreSQL terputus.</p>`;
+      }
+    }
+
+    async function deleteItem(id) {
+      itemsErrorEl.style.display = "none";
+      try {
+        const res = await fetch(`/api/items/${id}`, { method: "DELETE" });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Gagal menghapus item");
+        }
+        await fetchItems();
+      } catch (err) {
+        itemsErrorEl.style.display = "block";
+        itemsErrorEl.textContent = err.message;
+      }
+    }
+
+    itemForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      itemsErrorEl.style.display = "none";
+      const name = itemNameInput.value.trim();
+      const note = itemNoteInput.value.trim();
+      if (!name) return;
+
+      try {
+        const res = await fetch("/api/items", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, note }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Gagal menyimpan item");
+        }
+        itemNameInput.value = "";
+        itemNoteInput.value = "";
+        await fetchItems();
+      } catch (err) {
+        itemsErrorEl.style.display = "block";
+        itemsErrorEl.textContent = err.message;
+      }
+    });
+
+    refreshBtn.addEventListener("click", fetchStatus);
+    reloadItemsBtn.addEventListener("click", fetchItems);
+
+    let timer = setInterval(() => {
+      if (autoRefreshEl.checked) {
+        fetchStatus();
+      }
+    }, 5000);
+
+    fetchStatus();
+    fetchItems();
+  </script>
+</body>
+</html>
