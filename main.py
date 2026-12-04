@@ -346,6 +346,33 @@ def delete_item(item_id: int) -> dict[str, Any]:
     return {"message": "Item berhasil dihapus", "id": item_id}
 
 
+@app.post("/api/db-warning")
+def trigger_db_warning(message: str = "Simulasi warning dari FastAPI test") -> dict[str, Any]:
+    """Mengirim pesan WARNING ke log server PostgreSQL menggunakan RAISE WARNING."""
+    clean_message = message.strip() or "Simulasi warning dari FastAPI test"
+    try:
+        with psycopg.connect(get_postgres_dsn(), connect_timeout=3) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT set_config('app.warning_msg', %s, true);", (clean_message,))
+                cur.execute(
+                    "DO $$ BEGIN RAISE WARNING '%', current_setting('app.warning_msg'); END $$;"
+                )
+                conn.commit()
+    except Exception as exc:
+        logger.error("POST /api/db-warning -> Gagal mengirim warning ke PostgreSQL: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Gagal mengirim warning ke PostgreSQL: {exc}",
+        ) from exc
+
+    logger.warning("POST /api/db-warning -> Warning dikirim ke log PostgreSQL: %s", clean_message)
+    return {
+        "status": "sent",
+        "level": "WARNING",
+        "message": clean_message,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
 
