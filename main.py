@@ -180,6 +180,11 @@ def serve_index() -> FileResponse:
     return FileResponse(BASE_DIR / "static" / "index.html")
 
 
+@app.get("/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 @app.get("/api/status")
 def get_status() -> dict[str, Any]:
     pg_status = check_postgres_status()
